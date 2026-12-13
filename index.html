@@ -7,15 +7,16 @@
   3. JavaScript внизу файла отвечает за данные, расчёты, отрисовку и действия.
 
   Хранение данных:
-  - Рабочие записи и настройки синхронизируются с Supabase.
-  - Вход выполняется через Supabase Auth; RLS ограничивает строки владельцем.
-  - Старый localStorage читается только для однократного переноса записей.
-  - «Копия данных» (JSON) и «Экспорт в Excel» оставлены как резервные варианты.
-  - Фоновые push-уведомления не подключены.
+  - Записи хранятся в localStorage этого браузера, а по желанию — в облаке Supabase.
+  - Кнопка «☁ Облако» в сайдбаре и значок ☁ в верхней панели: подключение,
+    вход по e-mail и синхронизация данных между устройствами.
+  - Для переноса/сохранения используй «Копия данных» (JSON).
+  - «Экспорт в Excel» создаёт книгу XLSX с листами по разделам.
 
   Важно для разработчика:
-  - Старый ключ STORAGE_KEY оставлен только для чтения прежней локальной копии.
-  - Новые изменения сохраняются в таблицы Supabase и journal_settings.settings.
+  - Ключ STORAGE_KEY намеренно оставлен прежним, чтобы не потерять ранее
+    сохранённые записи старых сборок дневника.
+  - Все новые поля добавляются через безопасную миграцию с сохранением старых.
   - Внутри скрипта есть комментарии по основным структурам и обработчикам.
 -->
 <!doctype html>
@@ -24,6 +25,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#e3e7de">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <title>Sofa's Journal — личный кабинет</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&display=swap');
@@ -895,24 +897,17 @@ input[type="date"]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.72
   #page-rewards .reward-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-
-/* SUPABASE AUTH · вход, регистрация и состояние синхронизации */
-.sj-auth-gate{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:22px;background:rgba(227,231,222,.97);backdrop-filter:blur(12px)}
-.sj-auth-gate[hidden]{display:none}
-.sj-auth-card{width:min(455px,100%);padding:34px;background:#fff;border:1px solid #fff;border-radius:26px;box-shadow:0 22px 70px rgba(30,49,23,.14)}
-.sj-auth-mark{font-size:17px;letter-spacing:2px;font-weight:700;color:#182d13}.sj-auth-mark span{color:#c98fd3}
-.sj-auth-eyebrow{margin:28px 0 8px;font-size:10px;font-weight:700;letter-spacing:2px;color:#8b9784}
-.sj-auth-card h1{margin:0;color:#18330f;font:500 31px/1.15 var(--serif)}
-.sj-auth-description{color:#778171;font-size:13px;line-height:1.65;margin:12px 0 23px}
-.sj-auth-form{display:grid;gap:13px}.sj-auth-form label{display:grid;gap:7px;color:#63705d;font-size:11px;font-weight:600}.sj-auth-form input{width:100%;height:45px;padding:0 13px;border:1px solid #e1e8dc;border-radius:12px;background:#fafbf8;color:#20281e;font:inherit;font-size:13px}
-.sj-auth-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:5px}.sj-auth-actions button{min-height:44px}
-.sj-auth-link{margin-top:15px;padding:4px 0;border:0;background:none;color:#78876d;font-size:11px;text-decoration:underline}
-.sj-auth-message{min-height:20px;margin:12px 0 0;color:#58754a;font-size:12px;line-height:1.5}.sj-auth-message.error{color:#a64f55}
-.sj-auth-foot{margin-top:17px;padding-top:15px;border-top:1px solid #edf0ea;color:#969d91;font-size:10px;line-height:1.5}
-.sj-account-pill{position:fixed;right:18px;bottom:16px;z-index:40;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 30px);padding:8px 11px;border:1px solid #e1e8dd;border-radius:99px;background:rgba(255,255,255,.94);box-shadow:0 8px 24px rgba(28,45,22,.10);backdrop-filter:blur(10px);font-size:10px;color:#6f7969}
-.sj-account-pill[hidden]{display:none}.sj-sync-dot{width:7px;height:7px;flex:none;border-radius:50%;background:#78a64b}.sj-sync-dot.busy{background:#d2a65b}.sj-sync-dot.error{background:#c56c6c}.sj-account-email{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sj-sync-text{white-space:nowrap}.sj-account-pill button{border:0;border-left:1px solid #e7ebe3;padding:0 0 0 9px;background:none;color:#6e7e62;font-size:10px;white-space:nowrap}
-@media(max-width:760px){.sj-auth-card{padding:25px 21px}.sj-auth-card h1{font-size:27px}.sj-auth-actions{grid-template-columns:1fr}.sj-account-pill{right:10px;bottom:76px;left:10px;justify-content:center}.sj-account-email{max-width:38vw}}
-
+</style>
+<style>
+#cloudModal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(31,58,18,.38);z-index:1200;padding:16px}
+.cloud-panel{background:#fdfcf9;border-radius:18px;max-width:470px;width:100%;padding:22px 24px;box-shadow:0 18px 50px rgba(31,58,18,.28);max-height:90vh;overflow:auto}
+.cloud-panel h2{margin:0;font-size:20px}
+.cloud-panel label{display:block;margin:10px 0 0;font-size:13px;color:#4a5a3a}
+.cloud-panel .field{width:100%;margin-top:4px;box-sizing:border-box}
+.cloud-msg{min-height:18px;font-size:13px;margin:10px 0 0;color:#a33}
+.cloud-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.cloud-status{font-size:12px;color:#4a5a3a;margin-top:6px;word-break:break-word}
+.cloud-close{border:none;background:none;font-size:18px;cursor:pointer;color:#4a5a3a;line-height:1}
 </style>
 </head>
 <body>
@@ -930,11 +925,12 @@ input[type="date"]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.72
     <button data-page="finance"><span class="ico">₽</span>Семейный бюджет</button>
     <button data-page="reports"><span class="ico">▥</span>Мои результаты</button>
   </nav>
-  <div class="side-bottom"><span class="live-dot"></span><span>Все записи хранятся локально в этом браузере на ноутбуке. Делай резервную копию регулярно.</span></div>
+  <div style="padding:0 14px 8px"><button class="btn light small" id="cloudButton" type="button" title="Синхронизация с облаком Supabase" style="width:100%">☁ Облако · не подключено</button><div id="cloudStatus" class="cloud-status">Данные только в этом браузере</div></div>
+<div class="side-bottom"><span class="live-dot"></span><span>Все записи хранятся локально в этом браузере на ноутбуке. Делай резервную копию регулярно.</span></div>
   <div class="side-export-actions"><button class="btn light small" id="exportButton" type="button" title="Скачать резервную копию JSON">↓ Копия данных</button><button class="btn light small" id="importButton" type="button" title="Импортировать резервную копию">↑ Импорт</button><button class="btn light small" id="excelExportButton" type="button" title="Экспортировать все записи в книгу Excel">⇩ Экспорт в Excel</button></div><input type="file" id="importFile" accept="application/json" hidden>
 </aside>
 <main class="main">
-<header class="topbar"><div class="search-wrap"><input id="globalSearch" placeholder="Поиск: слова, идеи, задачи, проекты"></div><div class="date-chip" id="dateChip">сегодня</div><button class="round-add" id="quickAdd" title="Быстро добавить">+</button></header>
+<header class="topbar"><div class="search-wrap"><input id="globalSearch" placeholder="Поиск: слова, идеи, задачи, проекты"></div><div class="date-chip" id="dateChip">сегодня</div><button class="round-add" id="quickAdd" title="Быстро добавить">+</button><button class="round-add" id="cloudButtonMobile" type="button" title="Облако и синхронизация" style="font-size:15px">☁</button></header>
 <section class="page active" id="page-home">
   <div class="hero home-hero"><div class="hero-date" id="heroDate"></div><div class="script">bonjour, ma belle</div><h1 id="homeGreeting">Добрый день!</h1><p id="homeIntro">Сегодня есть место и для важных дел, и для маленьких радостей. Выбери главное и двигайся в своём темпе.</p><div class="hero-stats"><div class="hero-stat"><strong id="homeTasksMetric">0/0</strong><small>задач на сегодня</small></div><div class="hero-stat"><strong id="homeHabitMetric">0/0</strong><small>привычек отмечено</small></div><div class="hero-stat"><strong id="homePointsMetric">0</strong><small>баллов котика</small></div></div></div>
   <section class="card cat-card" aria-labelledby="catCardTitle">
@@ -1156,47 +1152,58 @@ input[type="date"]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:.72
   <button data-page="finance"><span>₽</span>Бюджет</button>
   <button data-page="reports"><span>▥</span>Результаты</button>
 </nav>
-<div class="toast" id="toast"></div><div class="journal-date-popover" id="journalDatePopover" role="dialog" aria-label="Выбор даты" aria-modal="false"></div>
-
-<div id="authGate" class="sj-auth-gate" aria-modal="true" role="dialog" aria-labelledby="authTitle">
-  <div class="sj-auth-card">
-    <div class="sj-auth-mark">SOFA<span>’</span>S JOURNAL</div>
-    <p class="sj-auth-eyebrow">ЛИЧНОЕ ПРОСТРАНСТВО</p>
-    <h1 id="authTitle">Твой дневник — с тобой</h1>
-    <p class="sj-auth-description">Войди в аккаунт, чтобы загружать и сохранять записи в Supabase и открывать их на разных устройствах.</p>
-    <form id="authForm" class="sj-auth-form">
-      <label>Email<input id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com"></label>
-      <label>Пароль<input id="authPassword" type="password" autocomplete="current-password" minlength="6" required placeholder="Не менее 6 символов"></label>
-      <div class="sj-auth-actions">
-        <button class="btn" id="authSignIn" type="submit">Войти</button>
-        <button class="btn light" id="authSignUp" type="button">Создать аккаунт</button>
+<div id="cloudModal" role="dialog" aria-label="Облако и синхронизация">
+  <div class="cloud-panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+      <h2>☁ Облако и синхронизация</h2>
+      <button class="cloud-close" id="cloudClose" type="button" aria-label="Закрыть">✕</button>
+    </div>
+    <p style="font-size:13px;color:#4a5a3a;margin:8px 0 0">Данные дневника хранятся в твоём аккаунте Supabase и доступны с любого устройства, где выполнен вход.</p>
+    <div id="cloudAuthBlock">
+      <label>Project URL (Supabase → Project Settings → API)
+        <input class="field" id="cloudUrl" type="url" placeholder="https://xxxx.supabase.co">
+      </label>
+      <label>anon public key (там же)
+        <input class="field" id="cloudKey" type="text" placeholder="eyJhbGciOi...">
+      </label>
+      <label>E-mail
+        <input class="field" id="cloudEmail" type="email" autocomplete="email" placeholder="sofa@example.com">
+      </label>
+      <label>Пароль
+        <input class="field" id="cloudPass" type="password" autocomplete="current-password" placeholder="Пароль от аккаунта дневника">
+      </label>
+      <div class="cloud-msg" id="cloudMsg"></div>
+      <div class="cloud-actions">
+        <button class="btn" id="cloudLoginBtn" type="button">Войти</button>
+        <button class="btn light" id="cloudSignupBtn" type="button">Создать аккаунт</button>
       </div>
-    </form>
-    <p id="authMessage" class="sj-auth-message" aria-live="polite">Проверяем подключение…</p>
-    <div class="sj-auth-foot">Записи доступны только после входа в твой аккаунт.</div>
+      <p style="font-size:12px;color:#6b7a5a;margin:10px 0 0">Ключи и пароль хранятся только в этом браузере. Anon-ключ — публичный, безопасность даёт RLS. Перед входом включи в Supabase «Confirm email» = OFF (Authentication → Providers), чтобы аккаунт создавался без письма.</p>
+    </div>
+    <div id="cloudUserBlock" style="display:none">
+      <p style="font-size:14px;margin:10px 0 0">Вход выполнен: <b id="cloudUserEmail"></b></p>
+      <div id="cloudUserStatus" class="cloud-status"></div>
+      <div class="cloud-actions">
+        <button class="btn" id="cloudPushBtn" type="button">Выгрузить сейчас</button>
+        <button class="btn light" id="cloudPullBtn" type="button">Загрузить из облака</button>
+        <button class="btn light" id="cloudLogoutBtn" type="button">Выйти</button>
+      </div>
+      <p style="font-size:12px;color:#6b7a5a;margin:10px 0 0">Второе устройство: открой этот же сайт, нажми ☁ и войди под тем же e-mail. Данные подтянутся автоматически.</p>
+    </div>
   </div>
 </div>
-<div id="sjAccountPill" class="sj-account-pill" hidden>
-  <span class="sj-sync-dot" id="sjSyncDot"></span>
-  <span class="sj-account-email" id="sjAccountEmail"></span>
-  <span class="sj-sync-text" id="sjSyncText">Подключено</span>
-  <button id="sjSignOut" type="button">Выйти</button>
-</div>
-
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<div class="toast" id="toast"></div><div class="journal-date-popover" id="journalDatePopover" role="dialog" aria-label="Выбор даты" aria-modal="false"></div>
 <script>
 /* Sofa's Journal: данные, рендер страниц, поведение плана и таймера. */
 (()=>{'use strict';
-const KEY='lisas_journal_dashboard_v3', $=id=>document.getElementById(id), iso=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`},today=()=>iso(new Date()),makeId=()=>window.crypto?.randomUUID?window.crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)}),dateLabel=d=>new Date(d+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='lisas_journal_dashboard_v3', $=id=>document.getElementById(id), iso=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`},today=()=>iso(new Date()),makeId=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36),dateLabel=d=>new Date(d+'T12:00:00').toLocaleDateString('ru-RU',{day:'numeric',month:'long'}),safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const base=()=>({tasks:[],habits:['Проснуться до 10:00','Первый час без телефона','Лимфодренажная зарядка','Витамины / добавки','6000+ шагов','Прогулка без телефона','Тренировка (если стоит по плану)','Растяжка 10 минут','Французский','Английский 15 минут','Контент по расписанию','Без телефона за час до сна','Отбой до 01:00'].map(name=>({id:makeId(),name})),habitLog:{},dayStart:{},dayNotes:{},mainTasks:{},closedDays:[],weekGoals:[],focusSessions:[],points:0});
-const LEGACY_LOCAL_DATA=(()=>{try{const old=JSON.parse(localStorage.getItem(KEY)||'null');return old&&typeof old==='object'&&!Array.isArray(old)?old:null}catch(_){return null}})();
-let data;try{data=LEGACY_LOCAL_DATA?{...base(),...LEGACY_LOCAL_DATA}:base()}catch(e){data=base()}
+let data;try{const old=JSON.parse(localStorage.getItem(KEY)||'null');data=old?{...base(),...old}:base()}catch(e){data=base()}
 // Поддержка ранее использовавшейся модели: дополняем поля, не удаляя сохранённые задачи и сессии.
 // Для уже выполненных задач предыдущая версия начисляла 1 балл. Разово доводим их награду до новых 3 баллов.
 let migratedTaskPoints=0;
 data.tasks=(data.tasks||[]).map(t=>{const done=!!t.done;let awarded=t.pointsAwarded;if(awarded===undefined){awarded=done?3:0;if(done)migratedTaskPoints+=2}return {...t,date:t.date||today(),category:t.category||'Личное',done,id:t.id||makeId(),pointsAwarded:Math.max(0,Number(awarded)||0)}});
 data.points=(Number(data.points)||0)+migratedTaskPoints;
-/* Начисление миграционных баллов будет сохранено в Supabase при первом входе. */
+if(migratedTaskPoints){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(_){/* Разовая корректировка повторится при следующем успешном сохранении. */}}
 // Отметки баллов за привычки хранятся отдельно от старого трекера: прежние отметки не получают баллы задним числом.
 data.habitPointAwards=data.habitPointAwards&&typeof data.habitPointAwards==='object'?data.habitPointAwards:{};data.dayCloseBonusAwards=data.dayCloseBonusAwards&&typeof data.dayCloseBonusAwards==='object'?data.dayCloseBonusAwards:{};data.focusSessions=data.focusSessions||[];data.mainTasks=data.mainTasks||{};data.habits=(Array.isArray(data.habits)?data.habits:base().habits).map(h=>typeof h==='string'?{id:makeId(),name:h}:{...h,id:h.id||makeId(),name:String(h.name||'Привычка')});data.habitLog=data.habitLog||{};data.courses=Array.isArray(data.courses)?data.courses:[];data.selectedCalendarDate=data.selectedCalendarDate||today();
 // ЗАНЯТИЯ · Единый каталог названий и иконок для задач, главной страницы и таймера фокуса.
@@ -1276,7 +1283,7 @@ data.accountingCourse.subjects=data.accountingCourse.subjects.map(x=>{
  if(x.pointsAwarded===undefined){const award=x.status==='Тест пройден'?10:0;migratedAccountingPoints+=award;return {...x,pointsAwarded:award}}
  return {...x,pointsAwarded:Math.max(0,Number(x.pointsAwarded)||0)};
 });
-if(migratedAccountingPoints){data.points=(Number(data.points)||0)+migratedAccountingPoints;/* Первый вход сохранит миграцию в Supabase. */}
+if(migratedAccountingPoints){data.points=(Number(data.points)||0)+migratedAccountingPoints;try{localStorage.setItem(KEY,JSON.stringify(data))}catch(_){/* При переполнении хранилища обычный persist покажет уведомление при следующем сохранении. */}}
 data.accountingStudyLog=Array.isArray(data.accountingStudyLog)?data.accountingStudyLog:[];
 data.wishlist=Array.isArray(data.wishlist)?data.wishlist:[];
 data.wishlistHistory=Array.isArray(data.wishlistHistory)?data.wishlistHistory:[];
@@ -1520,225 +1527,7 @@ function growthMathGenerate(ops,level,count){
 
 
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2300)}
-// ======================= SUPABASE: AUTH + DATABASE =======================
-const SUPABASE_URL='https://ngyeknvojuxvlcgtbxac.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY='sb_publishable_QQdHD-RoPiRbpaGns6XFcw_H6Tzv9n1';
-const supabaseClient=window.supabase?.createClient
-  ? window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
-  : null;
-let currentSupabaseUser=null, databaseReady=false, databaseLoading=null, saveTimer=null, saveQueue=Promise.resolve(), remoteSettings={}, syncFingerprints=new Map();
-const DB_TABLES_FOR_BOOT=['tasks','activities','habits','habit_checks','focus_sessions','day_logs','courses','budget_categories','budget_ops','wishlist','rewards','cat_points'];
-const isUuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-function normalizeIdsDeep(root){
- const remap=new Map();
- const collect=value=>{if(!value||typeof value!=='object')return;if(Array.isArray(value)){value.forEach(collect);return}for(const [key,val] of Object.entries(value)){if(key==='id'&&typeof val==='string'&&!isUuid(val)&&!remap.has(val))remap.set(val,makeId());if(val&&typeof val==='object')collect(val)}};
- collect(root);
- const walk=value=>{if(Array.isArray(value))return value.map(walk);if(value&&typeof value==='object'){const out={};for(const [key,val] of Object.entries(value)){const nextKey=remap.get(key)||key;if(key==='id'&&typeof val==='string')out[nextKey]=remap.get(val)||val;else out[nextKey]=walk(val)}return out}if(typeof value==='string'&&remap.has(value))return remap.get(value);return value};
- return walk(root);
-}
-function stableDbId(namespace,key){
- data._dbIds=data._dbIds||{};data._dbIds.generated=data._dbIds.generated||{};
- const k=namespace+'::'+String(key);if(!isUuid(data._dbIds.generated[k]))data._dbIds.generated[k]=makeId();return data._dbIds.generated[k];
-}
-function setAuthMessage(message,isError=false){const node=$('authMessage');if(!node)return;node.textContent=message;node.classList.toggle('error',!!isError)}
-function setSyncStatus(status,message){const dot=$('sjSyncDot'),txt=$('sjSyncText');if(dot)dot.className='sj-sync-dot'+(status==='busy'?' busy':status==='error'?' error':'');if(txt)txt.textContent=message||({busy:'Сохраняю…',error:'Ошибка синхронизации',ok:'Синхронизировано'}[status]||status)}
-function showAuthGate(message='Войди или создай аккаунт.'){databaseReady=false;if($('authGate'))$('authGate').hidden=false;if($('sjAccountPill'))$('sjAccountPill').hidden=true;setAuthMessage(message)}
-function applyLoadedState(snapshot){
- data={...base(),...(snapshot&&typeof snapshot==='object'?snapshot:{})};
- data=normalizeIdsDeep(data);
- data.tasks=(Array.isArray(data.tasks)?data.tasks:[]).map(t=>({...t,id:t.id||makeId(),date:t.date||t.day||today(),category:t.category||t.activity_label||'Личное',done:!!t.done,pointsAwarded:Math.max(0,Number(t.pointsAwarded)||0)}));
- data.habits=(Array.isArray(data.habits)?data.habits:base().habits).map(h=>typeof h==='string'?{id:makeId(),name:h}:{...h,id:h.id||makeId(),name:String(h.name||'Привычка')});
- data.habitLog=data.habitLog&&typeof data.habitLog==='object'?data.habitLog:{};
- data.habitPointAwards=data.habitPointAwards&&typeof data.habitPointAwards==='object'?data.habitPointAwards:{};
- data.dayCloseBonusAwards=data.dayCloseBonusAwards&&typeof data.dayCloseBonusAwards==='object'?data.dayCloseBonusAwards:{};
- data.focusSessions=Array.isArray(data.focusSessions)?data.focusSessions:[];
- data.mainTasks=data.mainTasks&&typeof data.mainTasks==='object'?data.mainTasks:{};
- data.closedDays=Array.isArray(data.closedDays)?data.closedDays:[];
- data.courses=Array.isArray(data.courses)?data.courses:[];
- data.selectedCalendarDate=data.selectedCalendarDate||today();
- data.finance=data.finance&&typeof data.finance==='object'?data.finance:{};
- data.finance.entries=Array.isArray(data.finance.entries)?data.finance.entries:[];
- data.finance.categories=data.finance.categories||{};
- data.finance.categories.income=Array.isArray(data.finance.categories.income)?data.finance.categories.income:['Зарплата','Стипендия','Подработка','Подарки','Возврат средств','Прочее'];
- data.finance.categories.expense=Array.isArray(data.finance.categories.expense)?data.finance.categories.expense:['Продукты','Жильё и коммунальные','Транспорт','Здоровье и уход','Обучение','Дом и быт','Покупки','Кафе и развлечения','Связь и подписки','Питомцы','Прочее'];
- data.finance.currency='RUB';
- data.accountingCourse=data.accountingCourse&&typeof data.accountingCourse==='object'?data.accountingCourse:{};
- if(!Array.isArray(data.accountingCourse.subjects)||!data.accountingCourse.subjects.length){data.accountingCourse={deadline:'2027-07-01',totalHours:1170,subjects:ACCOUNTING_SUBJECTS.map(([name,hours],i)=>({id:'acc-'+(i+1),name,hours,status:i<2?'Тест пройден':'Не начата'})),moduleLinks:ACCOUNTING_LINK_IDS.map((id,i)=>({id,url:`https://sdo-ipo.ru/course/view.php?id=${id}`,label:`Страница материала ${String(i+1).padStart(2,'0')}`}))}}
- else{data.accountingCourse.deadline=data.accountingCourse.deadline||'2027-07-01';data.accountingCourse.totalHours=Number(data.accountingCourse.totalHours)||1170;data.accountingCourse.subjects=data.accountingCourse.subjects.map((x,i)=>({...x,id:x.id||'acc-'+(i+1),hours:Number(x.hours)||0,status:x.status||'Не начата'}));data.accountingCourse.moduleLinks=Array.isArray(data.accountingCourse.moduleLinks)?data.accountingCourse.moduleLinks:ACCOUNTING_LINK_IDS.map((id,i)=>({id,url:`https://sdo-ipo.ru/course/view.php?id=${id}`,label:`Страница материала ${String(i+1).padStart(2,'0')}`}))}
- data.accountingCourse.subjects=data.accountingCourse.subjects.map(x=>({...x,pointsAwarded:Math.max(0,Number(x.pointsAwarded)||0)}));
- data.accountingStudyLog=Array.isArray(data.accountingStudyLog)?data.accountingStudyLog:[];
- data.wishlist=Array.isArray(data.wishlist)?data.wishlist:[];data.wishlistHistory=Array.isArray(data.wishlistHistory)?data.wishlistHistory:[];
- data.rewards=Array.isArray(data.rewards)?data.rewards:[{id:makeId(),name:'Поход в любимое кафе',cost:40,emoji:'☕'},{id:makeId(),name:'Небольшая желанная покупка',cost:100,emoji:'🎁'},{id:makeId(),name:'Вечер отдыха',cost:20,emoji:'🌙'}];
- data.dailySchedules=data.dailySchedules||{weekday:{wake:'07:00',collegeStart:'08:30',collegeEnd:'16:00',sleepFrom:'22:00',sleepTo:'24:00'},weekend:{wake:'10:00',collegeStart:'',collegeEnd:'',sleepFrom:'22:00',sleepTo:'01:00'}};
- data.deletedActivities=Array.isArray(data.deletedActivities)?data.deletedActivities:[];
- if(!Array.isArray(data.activities))data.activities=DEFAULT_ACTIVITIES.map((x,i)=>({id:makeId(),...x}));else data.activities=data.activities.map((x,i)=>typeof x==='string'?{id:makeId(),name:x,icon:'✦',color:ACTIVITY_COLORS[i%ACTIVITY_COLORS.length]}:{...x,id:x.id||makeId(),name:String(x.name||'Занятие'),icon:x.icon||'✦',color:x.color||ACTIVITY_COLORS[i%ACTIVITY_COLORS.length]});
- applyPersonalHabitDefaults();
- hp=ensureHealthPage();dv=ensureDevelopment();
-}
-function rowsFromRemoteTables(tables){
- const by=t=>tables[t]||[];const taskRows=by('tasks'),activityRows=by('activities'),habitRows=by('habits'),checkRows=by('habit_checks'),dayRows=by('day_logs');
- const next={...base(),_dbIds:{rows:Object.fromEntries(Object.entries(tables).map(([table,list])=>[table,(list||[]).map(r=>r.id).filter(Boolean)]))},tasks:taskRows.map(r=>({id:r.id,name:r.title,date:r.day,done:r.done,category:r.activity_label||activityRows.find(a=>a.id===r.activity_id)?.name||'Личное',time:r.time_of_day||r.start_time||'',important:r.important,pointsAwarded:r.points_awarded||0,notes:r.notes||''})),activities:activityRows.map((r,i)=>({...r,color:DEFAULT_ACTIVITIES.find(a=>a.name===r.name)?.color||ACTIVITY_COLORS[i%ACTIVITY_COLORS.length]})),habits:habitRows.map(r=>({id:r.id,name:r.name,frequency:r.frequency||'daily',intervalDays:r.interval_days,days:r.weekdays||[],isActive:r.is_active!==false,pointsPerCheck:r.points_per_check||2})),habitLog:{},habitPointAwards:{},dayStart:{},dayNotes:{},closedDays:[],focusSessions:[],finance:{entries:[],categories:{income:[],expense:[]}},wishlist:[],rewards:[],courses:[],points:0};
- checkRows.forEach(r=>{next.habitLog[r.day]=next.habitLog[r.day]||[];if(r.done)next.habitLog[r.day].push(r.habit_id);if(r.points_awarded){next.habitPointAwards[r.day]=next.habitPointAwards[r.day]||{};next.habitPointAwards[r.day][r.habit_id]=r.points_awarded}});
- taskRows.filter(r=>r.important).forEach(r=>{next.mainTasks[r.day]=next.mainTasks[r.day]||[];if(next.mainTasks[r.day].length<3)next.mainTasks[r.day].push(r.id)});
- dayRows.forEach(r=>{next.dayStart[r.day]={main:r.main_task||'',energy:r.energy,mood:r.mood};next.dayNotes[r.day]={word:r.day_word||'',win:r.wins||''};if(r.closed)next.closedDays.push(r.day)});
- next.focusSessions=by('focus_sessions').map(r=>({id:r.id,date:r.day,seconds:r.seconds||r.minutes*60,activity:r.activity_label||r.activity||'Личное',manual:r.source==='manual'}));
- next.courses=by('courses').filter(r=>r.course_type!=='professional').map(r=>({id:r.id,name:r.name,startDate:r.start_date,date:r.start_date||null}));
- next.finance.categories.income=by('budget_categories').filter(r=>r.kind==='доход').map(r=>r.name);next.finance.categories.expense=by('budget_categories').filter(r=>r.kind==='расход').map(r=>r.name);
- next.finance.entries=by('budget_ops').map(r=>({id:r.id,kind:r.kind==='доход'?'income':'expense',date:r.day,category:r.category,amount:Number(r.amount),note:r.description||'',person:r.source||'Семья'}));
- next.wishlist=by('wishlist').map(r=>({id:r.id,name:r.name,url:r.url||'',rubles:Number(r.price)||0,points:Number(r.points_cost)||0,image:r.photo_url||''}));
- next.rewards=by('rewards').map(r=>({id:r.id,name:r.name,cost:r.cost,emoji:r.emoji||'🎁'}));
- next.points=by('cat_points').reduce((sum,r)=>sum+(Number(r.points)||0),0);
- return next;
-}
-async function fetchRows(table,userId){const {data:rows,error}=await supabaseClient.from(table).select('*').eq('user_id',userId);if(error)throw new Error(`${table}: ${error.message}`);return rows||[]}
-function buildDbRows(userId){
- const rows={},put=(table,list)=>rows[table]=(list||[]).filter(Boolean);const id=(ns,key)=>stableDbId(ns,key);const now=new Date().toISOString();
- const activities=(data.activities||[]).map(a=>({id:a.id,user_id:userId,name:a.name,icon:a.icon||null}));put('activities',activities);
- const activityByName=new Map(activities.map(a=>[a.name,a.id]));
- const tasks=(data.tasks||[]).map(t=>({id:t.id,user_id:userId,title:t.name||t.title||'Задача',day:t.date||t.day||today(),done:!!t.done,important:!!t.important||(data.mainTasks?.[t.date||t.day||today()]||[]).includes(t.id),activity_id:activityByName.get(t.category||t.activity_label)||null,activity_label:t.category||t.activity_label||'Личное',time_of_day:t.timeOfDay||t.time||null,start_time:/^\d{2}:\d{2}(:\d{2})?$/.test(String(t.startTime||t.time||''))?(String(t.startTime||t.time).length===5?String(t.startTime||t.time)+':00':String(t.startTime||t.time)):null,duration_minutes:Number(t.durationMinutes)||null,notes:t.notes||null,completed_at:t.done?(t.completedAt||now):null,points_awarded:Number(t.pointsAwarded)||0}));put('tasks',tasks);
- const habits=(data.habits||[]).map((h,i)=>({id:h.id,user_id:userId,name:h.name,frequency:h.frequency||'daily',interval_days:h.frequency==='every2days'?2:(h.interval_days||null),weekdays:Array.isArray(h.days)?h.days:(h.weekdays||[]),reminder_time:h.reminderTime||null,is_active:h.isActive!==false,sort_order:i,points_per_check:Number(h.pointsPerCheck)||2,archived_at:h.archivedAt||null}));put('habits',habits);
- const checks=[];Object.entries(data.habitLog||{}).forEach(([day,ids])=>(ids||[]).forEach(habitId=>checks.push({id:id('habit-check',habitId+'|'+day),user_id:userId,habit_id:habitId,day,done:true,points_awarded:Number(data.habitPointAwards?.[day]?.[habitId])||0})));put('habit_checks',checks);
- put('focus_sessions',(data.focusSessions||[]).map(x=>({id:x.id,user_id:userId,day:x.date||today(),minutes:Math.max(0,Math.round((Number(x.seconds)||Number(x.minutes)*60||0)/60)),seconds:Math.max(0,Math.round(Number(x.seconds)||Number(x.minutes)*60||0)),activity:x.activity||x.category||null,activity_id:activityByName.get(x.activity||x.category)||null,activity_label:x.activity||x.category||null,source:x.manual?'manual':'timer'})));
- const dayDates=new Set([...Object.keys(data.dayStart||{}),...Object.keys(data.dayNotes||{}),...(data.closedDays||[])]);put('day_logs',[...dayDates].map(day=>{const a=data.dayStart?.[day]||{},n=data.dayNotes?.[day]||{};return {id:id('day-log',day),user_id:userId,day,energy:a.energyRecorded??a.energy??null,mood:a.moodRecorded??a.mood??null,main_task:a.main||null,day_word:n.word||null,wins:n.win||null,closed:(data.closedDays||[]).includes(day),wake_time:a.wakeTime||null,sleep_time:a.sleepTime||null,gratitude:a.gratitude||null,energy_note:a.energyNote||null}}));
- const accountCourseId=id('course','accounting-professional');const courseRows=(data.courses||[]).map(c=>({id:c.id,user_id:userId,name:c.name||'Курс',start_date:c.startDate||c.date||null,end_date:c.endDate||null,course_type:'personal',description:c.description||null,provider_url:c.url||null,icon:c.icon||'graduation-cap',color:c.color||null,target_hours:Number(c.targetHours)||null,status:c.status||'active'}));
- courseRows.push({id:accountCourseId,user_id:userId,name:'Профессиональная переподготовка по бухгалтерии',start_date:null,end_date:data.accountingCourse?.deadline||'2027-07-01',course_type:'professional',description:'Учет прогресса тем и самостоятельного обучения Sofa\'s Journal',provider_url:'https://sdo-ipo.ru/my/',icon:'graduation-cap',color:null,target_hours:Number(data.accountingCourse?.totalHours)||1170,status:'active'});put('courses',courseRows);
- const accountModuleLinks=Array.isArray(data.accountingCourse?.moduleLinks)?data.accountingCourse.moduleLinks:[];const moduleRows=accountModuleLinks.map((m,i)=>({id:id('course-module',m.id||i),user_id:userId,course_id:accountCourseId,title:m.label||`Модуль ${i+1}`,description:m.url||null,sort_order:i}));
- if(!moduleRows.length)moduleRows.push({id:id('course-module','accounting-general'),user_id:userId,course_id:accountCourseId,title:'Дисциплины программы',description:null,sort_order:0});put('course_modules',moduleRows);
- const topicModuleId=moduleRows[0].id;const topicRows=(data.accountingCourse?.subjects||[]).map((sub,i)=>({id:isUuid(sub.id)?sub.id:id('course-topic',sub.name||i),user_id:userId,module_id:topicModuleId,title:sub.name||`Тема ${i+1}`,description:null,estimated_minutes:null,sort_order:i}));put('course_topics',topicRows);
- const progressRows=(data.accountingCourse?.subjects||[]).map((sub,i)=>({id:id('course-progress',sub.id||sub.name||i),user_id:userId,topic_id:topicRows[i].id,status:sub.status==='Тест пройден'?'test_passed':sub.status==='Изучаю'?'studying':sub.status==='Материал изучен'?'material_done':'not_started',studied_minutes:0,material_completed_at:null,test_passed_at:null,points_awarded:Number(sub.pointsAwarded)||0,note:null,updated_at:now}));put('course_topic_progress',progressRows);
- put('course_sessions',(data.courses||[]).filter(c=>c.date||c.startDate).map(c=>({id:id('course-session',c.id),user_id:userId,course_id:c.id,day:c.date||c.startDate,title:c.name||null,duration_minutes:null,done:false,notes:null,points_awarded:0})));
- const devItems=[];(dv.personalWords||[]).forEach((word,i)=>devItems.push({id:id('dev-word',word),user_id:userId,category:'речь',title:word,done:false,description:null,url:null,notes:null,sort_order:i}));
- GROWTH_HISTORY_TOPICS.forEach((x,i)=>devItems.push({id:id('dev-history',i),user_id:userId,category:'история',title:x[1],done:dv.historyStatus?.[i]==='Изучила',description:x[2],url:null,notes:dv.historyNotes?.[today()]||null,sort_order:i}));
- devItems.push(...Object.entries(dv.mindStatus||{}).map(([idx,status])=>({id:id('dev-mind',idx),user_id:userId,category:'мышление',title:`Тема мышления ${idx}`,done:status==='Изучила',description:null,url:null,notes:dv.mindNotes?.[today()]||null,sort_order:Number(idx)||0})));put('development_items',devItems);
- put('development_days',(dv.practiceDates||[]).map(day=>({id:id('development-day',day),user_id:userId,day})));
- const devSessions=[];(dv.speechLog||[]).forEach(x=>devSessions.push({id:x.id||id('speech',x.date),user_id:userId,category:'речь',title:x.topic||x.prompt||'Практика речи',day:x.date||today(),duration_minutes:0,score:null,note:x.answer||null}));
- (dv.brainRecords||[]).forEach((x,i)=>devSessions.push({id:x.id||id('brain',`${x.kind}|${x.date}|${i}`),user_id:userId,category:'тренажёры',title:x.kind||'Тренажёр',day:x.date||today(),duration_minutes:Math.max(0,Math.round((Number(x.seconds)||0)/60)),score:null,note:null}));
- (dv.mathRecords||[]).forEach((x,i)=>devSessions.push({id:x.id||id('math',`${x.date}|${i}`),user_id:userId,category:'счёт',title:x.mode||'Устный счёт',day:x.date||today(),duration_minutes:Math.max(0,Math.round((Number(x.seconds)||0)/60)),score:Number(x.score)||0,note:`${x.level||''}; ${x.total||0} заданий`}));
- (dv.readingLog||[]).forEach((x,i)=>devSessions.push({id:x.id||id('reading',`${x.date}|${i}`),user_id:userId,category:'литература',title:x.title||'Чтение',day:x.date||today(),duration_minutes:0,score:Number(x.pages)||0,note:x.quote||null}));put('development_sessions',devSessions);
- const bookRows=(dv.books||[]).map(b=>({id:b.id,user_id:userId,title:b.title||b.name||'Книга',author:b.author||null,status:b.status==='Прочитано'?'finished':b.status==='Читаю сейчас'?'reading':b.status==='Пауза'?'paused':b.status==='Бросила'?'abandoned':'planned',total_pages:Number(b.totalPages)||null,current_page:Number(b.currentPage)||0,started_on:b.startedOn||null,finished_on:b.readDate||b.finishedOn||null,rating:Number(b.rating)||null,cover_url:b.cover||null,note:b.note||null,updated_at:now}));
- const bookByTitle=new Map(bookRows.map(b=>[b.title.toLocaleLowerCase('ru-RU'),b.id]));
- (dv.readingLog||[]).forEach(x=>{const title=x.title||'Книга';if(!bookByTitle.has(title.toLocaleLowerCase('ru-RU'))){const bid=id('reading-book',title);bookByTitle.set(title.toLocaleLowerCase('ru-RU'),bid);bookRows.push({id:bid,user_id:userId,title,author:null,status:'reading',total_pages:null,current_page:0,started_on:null,finished_on:null,rating:null,cover_url:null,note:null,updated_at:now})}});put('books',bookRows);
- const bookReadRows=(dv.readingLog||[]).map((x,i)=>({id:x.id||id('book-read',`${x.date}|${i}|${x.title}`),user_id:userId,book_id:bookByTitle.get((x.title||'Книга').toLocaleLowerCase('ru-RU')),day:x.date||today(),pages_read:Math.max(0,Number(x.pages)||0),minutes_read:0,note:x.quote||null}));put('book_reading_logs',bookReadRows);
- const quoteRows=(dv.readingLog||[]).filter(x=>String(x.quote||'').trim()).map((x,i)=>({id:id('book-quote',x.id||`${x.date}|${i}`),user_id:userId,book_id:bookByTitle.get((x.title||'Книга').toLocaleLowerCase('ru-RU')),quote:x.quote,page_number:null}));put('book_quotes',quoteRows);
- const exerciseRows=(hp.exercises||[]).map(x=>({id:x.id,user_id:userId,name:x.name||'Упражнение',description:x.description||null,muscle_groups:[],equipment:[],difficulty:null,instructions:null,caution_notes:null,video_url:null,is_active:true}));put('exercises',exerciseRows);
- const workoutTemplateRows=(hp.workoutTemplates||[]).map(x=>({id:x.id,user_id:userId,name:x.name||'Тренировка',description:x.description||null,icon:x.icon||null,target_minutes:Number(x.minutes)||null,is_active:true}));put('workout_templates',workoutTemplateRows);
- put('workout_template_exercises',(hp.workoutTemplates||[]).flatMap(t=>(t.exerciseIds||[]).map((exerciseId,i)=>{const ex=(hp.exercises||[]).find(e=>e.id===exerciseId);return {id:id('workout-template-ex',t.id+'|'+exerciseId),user_id:userId,template_id:t.id,exercise_id:ex?.id||null,exercise_name_snapshot:ex?.name||'Упражнение',sort_order:i,sets_count:null,reps:null,rest_seconds:null,note:null}})));
- const sessionRows=(hp.workoutPlan||[]).map(p=>({id:p.id,user_id:userId,template_id:(hp.workoutTemplates||[]).some(t=>t.id===p.templateId)?p.templateId:null,day:p.date||today(),title:p.name||'Тренировка',status:p.done?'completed':'planned',duration_minutes:Number(p.minutes)||null,started_at:null,completed_at:p.done?now:null,points_awarded:Number(p.pointsAwarded)||0,perceived_effort:null,note:p.note||null}));put('workout_sessions',sessionRows);
- put('workout_session_exercises',(hp.workoutPlan||[]).flatMap(p=>(p.exerciseIds||[]).map((exerciseId,i)=>{const ex=(hp.exercises||[]).find(e=>e.id===exerciseId);return {id:id('workout-session-ex',p.id+'|'+exerciseId),user_id:userId,session_id:p.id,exercise_id:ex?.id||null,exercise_name_snapshot:ex?.name||'Упражнение',sort_order:i,sets_completed:0,reps_completed:null,weight_kg:null,note:null}})));
- put('body_measurements',(hp.measurements||[]).filter(x=>Number.isFinite(Number(x.value))).map(x=>({id:x.id,user_id:userId,day:x.date||today(),name:x.name||'Замер',value:Number(x.value),unit:x.unit||'ед.',note:x.note||null})));
- put('cycle_periods',(hp.cycleStarts||[]).filter(Boolean).map(d=>({id:id('cycle-period',d),user_id:userId,start_date:d,end_date:null,is_confirmed:true,source:'manual',note:null})));
- put('cycle_symptoms',Object.entries(hp.cycleSymptoms||{}).flatMap(([day,items])=>(items||[]).map(symptom=>({id:id('cycle-symptom',`${day}|${symptom}`),user_id:userId,day,symptom,intensity:null,note:null}))));
- const cycleDays=new Set([...Object.keys(hp.cycleNotes||{}),...Object.keys(hp.cycleRatings||{})]);put('cycle_logs',[...cycleDays].map(day=>({id:id('cycle-log',day),user_id:userId,day,phase:cyclePhaseForDate(day),cycle_day:null,note:hp.cycleNotes?.[day]||null})));
- rows.cycle_settings=[{user_id:userId,average_cycle_days:Number(hp.cycleLength)||28,average_period_days:null,reminder_days_before:2,updated_at:now}];
- put('recipes',(hp.recipes||[]).map(x=>({id:x.id,user_id:userId,title:x.name||'Рецепт',description:x.ingredients||null,instructions:x.note||null,prep_minutes:null,servings:null,meal_type:null,tags:[],image_url:x.imageUrl||null,source_url:x.url||null,is_favorite:false})));
- put('recipe_ingredients',(hp.recipes||[]).flatMap(r=>String(r.ingredients||'').split(/[,;\n]/).map(x=>x.trim()).filter(Boolean).map((name,i)=>({id:id('recipe-ingredient',r.id+'|'+i),user_id:userId,recipe_id:r.id,name,quantity:null,unit:null,sort_order:i}))));
- put('food_logs',(hp.meals||[]).map(x=>({id:x.id,user_id:userId,day:x.date||today(),eaten_at:null,meal_type:x.kind||'другое',title:x.name||'Приём пищи',description:x.note||null,recipe_id:null,note:null})));
- put('meal_plans',[]);
- put('water_logs',Object.entries(hp.waterLog||{}).filter(([,v])=>Number(v)>0).map(([day,count])=>({id:id('water-log',day),user_id:userId,day,amount_ml:Math.max(1,Number(count)||0)*250})));
- const shoppingListId=id('shopping-list','main');rows.shopping_lists=[{id:shoppingListId,user_id:userId,title:'Список покупок Sofa\'s Journal',week_start:null,is_archived:false}];
- put('shopping_list_items',(hp.shopping||[]).map((x,i)=>({id:x.id,user_id:userId,list_id:shoppingListId,name:x.name||'Покупка',quantity:null,unit:null,is_checked:!!x.done,category:null,sort_order:i})));
- const allCats=[...(data.finance.categories.income||[]).map(name=>({name,kind:'доход'})),...(data.finance.categories.expense||[]).map(name=>({name,kind:'расход'}))];put('budget_categories',allCats.map(x=>({id:id('budget-category',x.kind+'|'+x.name),user_id:userId,name:x.name,kind:x.kind,icon:null,color:null,is_active:true,sort_order:0})));
- put('budget_ops',(data.finance.entries||[]).map(x=>({id:x.id,user_id:userId,day:x.date||today(),kind:x.kind==='income'?'доход':'расход',category:x.category||'Прочее',amount:Number(x.amount)||0,description:x.note||null,source:x.person||'Семья',payment_method:null,is_shared:true})));
- put('rewards',(data.rewards||[]).map(x=>({id:x.id,user_id:userId,name:x.name,cost:Number(x.cost)||0,emoji:x.emoji||'🎁'})));
- put('wishlist',(data.wishlist||[]).map(x=>({id:x.id,user_id:userId,name:x.name||'Желание',url:x.url||null,price:Number(x.rubles)||0,points_cost:Number(x.points)||0,photo_url:x.image||null,bought:false,created_at:x.createdAt||now,purchased_at:null,actual_price:null,points_spent:null,note:x.note||null})));
- const redemptionRows=[];(data.rewardHistory||[]).forEach(x=>redemptionRows.push({id:x.id||id('reward-redemption',x.name+'|'+x.date),user_id:userId,reward_id:(data.rewards||[]).find(r=>r.name===x.name)?.id||null,reward_name_snapshot:x.name||'Награда',points_spent:Number(x.cost)||0,redeemed_at:x.date?new Date(x.date+'T12:00:00').toISOString():now,note:null}));
- (data.wishlistHistory||[]).forEach(x=>redemptionRows.push({id:x.id||id('wishlist-redemption',x.name+'|'+(x.receivedAt||'')),user_id:userId,reward_id:null,reward_name_snapshot:x.name||'Покупка из вишлиста',points_spent:Number(x.spentPoints)||0,redeemed_at:x.receivedAt?new Date(x.receivedAt+'T12:00:00').toISOString():now,note:x.url||null}));put('reward_redemptions',redemptionRows);
- const ledger=[];const addLedger=(event_key,points,reason,source_table,source_id,day)=>{if(Number(points))ledger.push({id:id('cat-points',event_key),user_id:userId,day:day||today(),points:Number(points),reason:reason||event_key,source_table:source_table||null,source_id:source_id||null,event_key,created_at:now})};
- (data.tasks||[]).forEach(t=>addLedger('task:'+t.id,Number(t.pointsAwarded)||0,'Выполнена задача: '+(t.name||''),'tasks',t.id,t.date));
- Object.entries(data.habitPointAwards||{}).forEach(([day,awards])=>Object.entries(awards||{}).forEach(([habitId,points])=>addLedger('habit:'+habitId+':'+day,points,'Отметка привычки','habit_checks',habitId,day)));
- Object.entries(data.dayCloseBonusAwards||{}).forEach(([day,awarded])=>{if(awarded)addLedger('day-close:'+day,5,'Закрытие дня','day_logs',id('day-log',day),day)});
- (data.accountingCourse?.subjects||[]).forEach(x=>addLedger('accounting:'+x.id,Number(x.pointsAwarded)||0,'Пройден тест: '+x.name,'course_topic_progress',x.id,today()));
- (hp.workoutPlan||[]).forEach(x=>addLedger('workout:'+x.id,Number(x.pointsAwarded)||0,'Выполнена тренировка: '+x.name,'workout_sessions',x.id,x.date));
- (data.rewardHistory||[]).forEach(x=>addLedger('reward:'+x.id,-Math.abs(Number(x.cost)||0),'Получена награда: '+x.name,'reward_redemptions',x.id,x.date));
- (data.wishlistHistory||[]).forEach(x=>addLedger('wishlist:'+x.id,-Math.abs(Number(x.spentPoints)||0),'Покупка из вишлиста: '+x.name,'reward_redemptions',x.id,x.receivedAt));
- const ledgerTotal=ledger.reduce((sum,x)=>sum+x.points,0),adjustment=(Number(data.points)||0)-ledgerTotal;if(adjustment)addLedger('balance-adjustment',adjustment,'Баланс до детализации журнала','journal_settings',null,today());put('cat_points',ledger);
- // Гибкий режим дня и служебные параметры приложения хранятся в отдельной таблице, а не в browser storage.
- const routineRows=[];const weekday=data.dailySchedules?.weekday||{},weekend=data.dailySchedules?.weekend||{};
- for(let weekdayNo=0;weekdayNo<=6;weekdayNo++){const source=(weekdayNo===0||weekdayNo===6)?weekend:weekday;const text_=[source.wake?'Подъём '+source.wake:'',source.collegeStart?'Занятия '+source.collegeStart+(source.collegeEnd?'–'+source.collegeEnd:''):'',source.sleepFrom?'Сон '+source.sleepFrom+(source.sleepTo?'–'+source.sleepTo:''):''].filter(Boolean).join('; ');if(text_)routineRows.push({id:id('day-routine',weekdayNo),user_id:userId,weekday:weekdayNo,text_})}put('day_routines',routineRows);
- return rows;
-}
-async function syncManagedTable(table,rows,userId){
- const ids=(rows||[]).map(r=>r.id).filter(Boolean),oldIds=data._dbIds?.rows?.[table]||[],fingerprint=JSON.stringify(rows||[]);
- if(syncFingerprints.get(table)===fingerprint)return;
- if(rows?.length){const {error}=await supabaseClient.from(table).upsert(rows,{onConflict:'id'});if(error)throw new Error(`${table}: ${error.message}`)}
- const wanted=new Set(ids),stale=oldIds.filter(oldId=>!wanted.has(oldId));
- for(let i=0;i<stale.length;i+=100){const part=stale.slice(i,i+100);const {error}=await supabaseClient.from(table).delete().eq('user_id',userId).in('id',part);if(error)throw new Error(`${table}: ${error.message}`)}
- data._dbIds=data._dbIds||{};data._dbIds.rows=data._dbIds.rows||{};data._dbIds.rows[table]=ids;syncFingerprints.set(table,fingerprint);
-}
-async function saveCurrentState(){
- if(!databaseReady||!currentSupabaseUser)return;
- data=normalizeIdsDeep(data);
- const userId=currentSupabaseUser.id;setSyncStatus('busy','Сохраняю…');
- const allRows=buildDbRows(userId),order=['activities','tasks','focus_sessions','day_logs','habits','habit_checks','courses','course_modules','course_topics','course_topic_progress','course_sessions','development_items','development_days','development_sessions','books','book_reading_logs','book_quotes','exercises','workout_templates','workout_template_exercises','workout_sessions','workout_session_exercises','body_measurements','cycle_periods','cycle_symptoms','cycle_logs','recipes','recipe_ingredients','food_logs','water_logs','shopping_lists','shopping_list_items','budget_categories','budget_ops','rewards','wishlist','reward_redemptions','cat_points','day_routines'];
- const mirrorErrors=[];
- for(const table of order){try{await syncManagedTable(table,allRows[table]||[],userId)}catch(error){mirrorErrors.push(error.message)}}
- const now=new Date().toISOString();
- const profile={user_id:userId,display_name:currentSupabaseUser.user_metadata?.display_name||currentSupabaseUser.email?.split('@')[0]||'Sofia',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/London',currency:'RUB',updated_at:now};
- const {error:profileError}=await supabaseClient.from('journal_profiles').upsert(profile,{onConflict:'user_id'});
- if(profileError)mirrorErrors.push('journal_profiles: '+profileError.message);
- const cycleSettings=allRows.cycle_settings?.[0];if(cycleSettings){const {error:cycleSettingsError}=await supabaseClient.from('cycle_settings').upsert(cycleSettings,{onConflict:'user_id'});if(cycleSettingsError)mirrorErrors.push('cycle_settings: '+cycleSettingsError.message)}
- const appSettings={...(remoteSettings||{}),appState:data,appStateVersion:1,lastSavedAt:now};
- const {error:settingsError}=await supabaseClient.from('journal_settings').upsert({user_id:userId,theme:'sage-lilac',week_starts_on:1,settings:appSettings,schedule_profiles:data.dailySchedules||{},updated_at:now},{onConflict:'user_id'});
- if(settingsError){setSyncStatus('error','Не сохранено');throw new Error('journal_settings: '+settingsError.message)}
- remoteSettings=appSettings;
- if(mirrorErrors.length){setSyncStatus('error','Часть таблиц не обновлена');console.error('Supabase mirror errors:',mirrorErrors);toast('Основная копия сохранена; проверь таблицы: '+mirrorErrors.slice(0,2).join(' · '))}
- else setSyncStatus('ok','Синхронизировано');
-}
-function scheduleDatabaseSave(){
- if(!databaseReady)return;
- if(saveTimer)clearTimeout(saveTimer);
- setSyncStatus('busy','Сохраняю…');
- saveTimer=setTimeout(()=>{saveTimer=null;const run=()=>saveCurrentState();saveQueue=saveQueue.then(run).catch(error=>{console.error(error);setSyncStatus('error','Не сохранено');toast('Ошибка Supabase: '+(error.message||'не удалось сохранить'))})},350);
-}
-function persist(){try{data=normalizeIdsDeep(data)}catch(error){console.error('ID normalization failed',error)}render();scheduleDatabaseSave()}
-function stateFromRemoteTables(tables){applyLoadedState(rowsFromRemoteTables(tables))}
-async function loadUserState(userId){
- const {data:settingsRow,error:settingsError}=await supabaseClient.from('journal_settings').select('*').eq('user_id',userId).maybeSingle();
- if(settingsError)throw new Error('journal_settings: '+settingsError.message);
- remoteSettings=settingsRow?.settings||{};
- if(remoteSettings?.appState&&typeof remoteSettings.appState==='object'){
-   applyLoadedState(remoteSettings.appState);
-   return 'remote';
- }
- const tableResults=await Promise.all(DB_TABLES_FOR_BOOT.map(async table=>[table,await fetchRows(table,userId)]));const tables=Object.fromEntries(tableResults);
- const anyRows=Object.values(tables).some(list=>list.length>0);
- if(anyRows){stateFromRemoteTables(tables);return 'remote-tables'}
- if(LEGACY_LOCAL_DATA){return 'legacy'}
- return 'new';
-}
-async function activateSupabaseSession(session){
- if(!session?.user)return;
- const userId=session.user.id;
- if(currentSupabaseUser?.id===userId&&databaseReady)return;
- if(databaseLoading)return databaseLoading;
- databaseLoading=(async()=>{
-  databaseReady=false;currentSupabaseUser=session.user;
-  if($('authGate'))$('authGate').hidden=false;setAuthMessage('Загружаем записи из Supabase…');
-  try{
-   const source=await loadUserState(userId);
-   databaseReady=true;
-   if($('authGate'))$('authGate').hidden=true;
-   if($('sjAccountPill'))$('sjAccountPill').hidden=false;
-   if($('sjAccountEmail'))$('sjAccountEmail').textContent=session.user.email||'Аккаунт';
-   syncFingerprints=new Map();
-   // При первом входе локальные записи переносятся один раз; исходная browser-копия остаётся нетронутой.
-   if(source==='legacy')toast('Найдена старая копия — переносим записи в Supabase');
-   render();timerRender();
-   await saveCurrentState();
-   if(source==='legacy')toast('Перенос завершён. Старую локальную копию мы не удаляли.');
-   else if(source==='new')toast('Supabase подключён. Создано новое пространство дневника.');
-  }catch(error){databaseReady=false;console.error(error);showAuthGate('Не удалось загрузить базу: '+(error.message||'проверь URL, ключ, таблицы и политики RLS.'));}
- })();
- try{return await databaseLoading}finally{databaseLoading=null}
-}
-async function authSignIn(){const email=$('authEmail')?.value.trim(),password=$('authPassword')?.value;if(!email||!password){setAuthMessage('Введи email и пароль.',true);return}setAuthMessage('Выполняется вход…');const {data:authData,error}=await supabaseClient.auth.signInWithPassword({email,password});if(error){setAuthMessage(error.message,true);return}if(authData.session)await activateSupabaseSession(authData.session)}
-async function authSignUp(){const email=$('authEmail')?.value.trim(),password=$('authPassword')?.value;if(!email||!password){setAuthMessage('Введи email и пароль.',true);return}if(password.length<6){setAuthMessage('Пароль должен содержать не менее 6 символов.',true);return}setAuthMessage('Создаём аккаунт…');const {data:authData,error}=await supabaseClient.auth.signUp({email,password,options:{emailRedirectTo:window.location.href}});if(error){setAuthMessage(error.message,true);return}if(authData.session)await activateSupabaseSession(authData.session);else setAuthMessage('Аккаунт создан. Проверь почту и подтверди email, затем войди сюда.')}
-if($('authForm'))$('authForm').addEventListener('submit',e=>{e.preventDefault();authSignIn()});if($('authSignUp'))$('authSignUp').addEventListener('click',authSignUp);
-if($('sjSignOut'))$('sjSignOut').addEventListener('click',async()=>{setSyncStatus('busy','Выходим…');await supabaseClient.auth.signOut();databaseReady=false;currentSupabaseUser=null;showAuthGate('Ты вышла из аккаунта.')});
-if(supabaseClient){supabaseClient.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){databaseReady=false;currentSupabaseUser=null;showAuthGate('Ты вышла из аккаунта.')}else if(session&&(event==='SIGNED_IN'||event==='INITIAL_SESSION')){setTimeout(()=>activateSupabaseSession(session),0)}})}
-async function initializeSupabase(){if(!supabaseClient){showAuthGate('Не загрузилась библиотека Supabase. Проверь подключение к интернету и обнови страницу.');return}try{setAuthMessage('Проверяем аккаунт…');const {data:sessionData,error}=await supabaseClient.auth.getSession();if(error)throw error;if(sessionData.session)await activateSupabaseSession(sessionData.session);else showAuthGate('Войди или создай аккаунт.')}catch(error){showAuthGate('Ошибка подключения: '+(error.message||'проверь настройки Supabase.'))}}
-// ===================== END SUPABASE AUTH + DATABASE =====================
-
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){toast('Не удалось сохранить. Экспортируй резервную копию.')}if(typeof cloudScheduleSave==='function')cloudScheduleSave();render()}
 function page(name){document.querySelector('.app')?.classList.toggle('home-layout',name==='home');if(name==='health'){healthTheme='cycle';healthSubtab='today'}document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+name));document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));window.scrollTo({top:0,behavior:'smooth'});runRenderSafely('Список занятий',renderActivityControls);renderPage(name)}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b)page(b.dataset.page);const o=e.target.closest('[data-open]');if(o)page(o.dataset.open)});
 function getTasks(d=today()){return data.tasks.filter(t=>t.date===d)}
@@ -2544,7 +2333,7 @@ $('excelExportButton').onclick=()=>{
 };
 
 // Экспорт и импорт резервной копии. Формат совместим с исходным дневником.
-$('exportButton').onclick=()=>{const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='sofas-journal-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{const v=JSON.parse(await f.text());if(!v||typeof v!=='object'||Array.isArray(v))throw 0;data={...base(),...v};data=normalizeIdsDeep(data);data.tasks=(data.tasks||[]).map(t=>({...t,id:t.id||makeId(),date:t.date||today(),category:t.category||'Личное'}));hp=ensureHealthPage();dv=ensureDevelopment();data.habits=(Array.isArray(data.habits)?data.habits:base().habits).map(h=>typeof h==='string'?{id:makeId(),name:h}:{...h,id:h.id||makeId(),name:String(h.name||'Привычка')});data.habitLog=data.habitLog||{};data.courses=Array.isArray(data.courses)?data.courses:[];data.selectedCalendarDate=data.selectedCalendarDate||today();persist();toast('Копия данных восстановлена')}catch(_){toast('Не удалось прочитать резервную копию')}e.target.value=''};
+$('exportButton').onclick=()=>{const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='sofas-journal-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;try{const v=JSON.parse(await f.text());if(!v||typeof v!=='object'||Array.isArray(v))throw 0;data={...base(),...v};data.tasks=(data.tasks||[]).map(t=>({...t,id:t.id||makeId(),date:t.date||today(),category:t.category||'Личное'}));hp=ensureHealthPage();dv=ensureDevelopment();data.habits=(Array.isArray(data.habits)?data.habits:base().habits).map(h=>typeof h==='string'?{id:makeId(),name:h}:{...h,id:h.id||makeId(),name:String(h.name||'Привычка')});data.habitLog=data.habitLog||{};data.courses=Array.isArray(data.courses)?data.courses:[];data.selectedCalendarDate=data.selectedCalendarDate||today();persist();toast('Копия данных восстановлена')}catch(_){toast('Не удалось прочитать резервную копию')}e.target.value=''};
 $('quickAdd').onclick=()=>{page('week');$('taskDate').value=today();$('taskName').focus()};$('globalSearch').oninput=e=>{const q=e.target.value.trim().toLowerCase();if(q.length<2)return;const task=data.tasks.find(t=>t.name.toLowerCase().includes(q));if(task){page('week');window.selectedTaskDate=task.date;renderWeek()}};$('mobileNav').onclick=e=>{const b=e.target.closest('[data-page]');if(b)page(b.dataset.page)};
 // Единый стилизованный календарь для выбора дат в разных разделах дневника.
 let journalDateTarget=null,journalDateAnchor=null,journalCalendarMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
@@ -2559,7 +2348,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeJournalDatePick
 window.addEventListener('resize',()=>{if(journalDateTarget)positionJournalDatePopover()});window.addEventListener('scroll',()=>{if(journalDateTarget)positionJournalDatePopover()},true);
 
 // Первичная загрузка приложения.
-document.querySelector(".app")?.classList.add("home-layout");
+document.querySelector(".app")?.classList.add("home-layout");renderHomeCalendar();
 // РЕЖИМЫ ДНЯ · Сохраняем изменённые часы будней и выходных.
 document.addEventListener('change',e=>{const field=e.target.closest('[data-schedule-field]');if(!field)return;const [mode,key]=field.dataset.scheduleField.split('.');if(!data.dailySchedules[mode])return;data.dailySchedules[mode][key]=field.value;persist();toast('Режим дня сохранён')});
 
@@ -2590,9 +2379,130 @@ document.addEventListener('click',e=>{
  const wd=e.target.closest('[data-wishlist-delete]');if(wd){const x=data.wishlist.find(v=>v.id===wd.dataset.wishlistDelete);if(x&&confirm(`Удалить «${x.name}» из вишлиста?`)){data.wishlist=data.wishlist.filter(v=>v.id!==x.id);persist()}}
 });
 
-initializeSupabase();
+/* ============ ОБЛАКО · синхронизация через Supabase ============ */
+/* Данные целиком (объект data) хранятся в таблице journal_settings (поле settings, jsonb),
+   строка привязана к пользователю. RLS разрешает доступ только владельцу строки. */
+const CLOUD_CFG_KEY='sofa_journal_cloud_cfg',CLOUD_TS_KEY='sofa_journal_cloud_ts';
+let sb=null,cloudUser=null,cloudSaveTimer=null;
+function cloudCfg(){try{return JSON.parse(localStorage.getItem(CLOUD_CFG_KEY)||'null')||null}catch(_){return null}}
+function sbClient(){
+  if(!window.supabase||!window.supabase.createClient)return null;
+  const c=cloudCfg();if(!c||!c.url||!c.key)return null;
+  if(!sb){try{sb=window.supabase.createClient(c.url,c.key)}catch(_){sb=null}}
+  return sb;
+}
+function cloudBtnLabel(){const btn=$('cloudButton');if(btn)btn.textContent=cloudUser?'☁ Облако · '+cloudUser.email:'☁ Облако · не подключено'}
+function cloudStatus(msg){const st=$('cloudStatus');if(st)st.textContent=msg||'';const st2=$('cloudUserStatus');if(st2&&cloudUser)st2.textContent=msg||''}
+function cloudScheduleSave(){if(!cloudUser)return;clearTimeout(cloudSaveTimer);cloudSaveTimer=setTimeout(function(){cloudSave().catch(function(_){})},900)}
+async function cloudSave(){
+  if(!cloudUser)return;
+  const client=sbClient();if(!client)return;
+  const payload=JSON.parse(JSON.stringify(data));
+  const res=await client.from('journal_settings').upsert({user_id:cloudUser.id,settings:payload,updated_at:new Date().toISOString()},{onConflict:'user_id'});
+  if(res.error){cloudStatus('Ошибка: '+(res.error.message||'не удалось сохранить'));return}
+  localStorage.setItem(CLOUD_TS_KEY,String(Date.now()));
+  cloudStatus('Синхронизировано · '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
+}
+async function cloudFetchRow(){
+  const client=sbClient();if(!client)return null;
+  const res=await client.from('journal_settings').select('settings,updated_at').eq('user_id',cloudUser.id).maybeSingle();
+  if(res.error)throw res.error;
+  return res.data;
+}
+function cloudApplyIncoming(incoming){
+  if(!incoming||typeof incoming!=='object')return false;
+  data=Object.assign(base(),incoming);
+  data.tasks=(data.tasks||[]).map(function(t){return Object.assign({id:t.id||makeId(),date:t.date||today(),category:t.category||'Личное',pointsAwarded:Math.max(0,Number(t.pointsAwarded)||0)},t,{done:!!t.done})});
+  data.habits=(Array.isArray(data.habits)?data.habits:[]).map(function(h){return typeof h==='string'?{id:makeId(),name:h}:Object.assign({},h,{id:h.id||makeId(),name:String(h.name||'Привычка')})});
+  data.points=Number(data.points)||0;
+  data.habitLog=data.habitLog||{};data.mainTasks=data.mainTasks||{};data.focusSessions=data.focusSessions||[];
+  data.courses=Array.isArray(data.courses)?data.courses:[];data.wishlist=Array.isArray(data.wishlist)?data.wishlist:[];
+  data.habitPointAwards=data.habitPointAwards&&typeof data.habitPointAwards==='object'?data.habitPointAwards:{};
+  data.selectedCalendarDate=data.selectedCalendarDate||today();
+  if(!Array.isArray(data.activities))data.activities=DEFAULT_ACTIVITIES.map(function(x,i){return Object.assign({id:makeId()},x)});
+  hp=ensureHealthPage();dv=ensureDevelopment();
+  try{localStorage.setItem(KEY,JSON.stringify(data))}catch(_){}
+  render();timerRender();
+  return true;
+}
+async function cloudAfterAuth(showToast){
+  cloudBtnLabel();
+  try{
+    const row=await cloudFetchRow();
+    const localTs=Number(localStorage.getItem(CLOUD_TS_KEY)||0);
+    const cloudTs=row&&row.updated_at?new Date(row.updated_at).getTime():0;
+    const cloudDate=row&&row.updated_at?new Date(row.updated_at).toLocaleString('ru-RU'):'';
+    if(row&&row.settings&&cloudTs>localTs){
+      const ok=confirm('В облаке найдены данные от '+cloudDate+'.\n\nОК — загрузить их на это устройство (локальные данные будут заменены).\nОтмена — оставить локальные данные (облако будет перезаписано).');
+      if(ok){if(cloudApplyIncoming(row.settings)){cloudStatus('Загружено из облака ✓');if(showToast)toast('Данные загружены из облака ☁')}}
+      else{await cloudSave();if(showToast)toast('Локальные данные выгружены в облако ☁')}
+      return;
+    }
+    await cloudSave();
+    if(showToast)toast('Синхронизировано ☁');
+  }catch(e){cloudStatus('Ошибка: '+((e&&e.message)||e))}
+}
+async function cloudInit(){
+  const client=sbClient();if(!client)return;
+  try{
+    const res=await client.auth.getSession();
+    const u=res&&res.data&&res.data.session?res.data.session.user:null;
+    if(u){cloudUser=u;cloudBtnLabel();cloudStatus('Подключено · '+u.email);await cloudAfterAuth(false)}
+  }catch(_){}
+}
+async function cloudSubmit(mode){
+  const url=$('cloudUrl').value.trim(),key=$('cloudKey').value.trim(),email=$('cloudEmail').value.trim(),pass=$('cloudPass').value;
+  const msg=$('cloudMsg');
+  if(!url||!key){msg.textContent='Вставь Project URL и anon key из Supabase (Project Settings → API).';msg.style.color='#a33';return}
+  if(!email||pass.length<6){msg.textContent='Укажи e-mail и пароль (от 6 символов).';msg.style.color='#a33';return}
+  localStorage.setItem(CLOUD_CFG_KEY,JSON.stringify({url:url,key:key}));
+  sb=null;
+  const client=sbClient();
+  if(!client){msg.textContent='Не удалось создать подключение. Проверь URL и ключ.';msg.style.color='#a33';return}
+  msg.textContent='Подключаюсь…';msg.style.color='#666';
+  try{
+    const res=mode==='up'?await client.auth.signUp({email:email,password:pass}):await client.auth.signInWithPassword({email:email,password:pass});
+    if(res.error){msg.textContent=res.error.message||'Не удалось войти';msg.style.color='#a33';return}
+    const u=res.data&&res.data.user;
+    if(!u){msg.textContent='Не удалось войти. Проверь e-mail и пароль.';msg.style.color='#a33';return}
+    if(mode==='up'&&!res.data.session){msg.textContent='Аккаунт создан. Если в Supabase включено подтверждение почты, подтверди его письмом, затем войди кнопкой «Войти».';msg.style.color='#1F3A12';return}
+    cloudUser=u;msg.textContent='';
+    $('cloudAuthBlock').style.display='none';$('cloudUserBlock').style.display='block';
+    $('cloudUserEmail').textContent=u.email;
+    await cloudAfterAuth(true);
+  }catch(e){msg.textContent=(e&&e.message)||'Ошибка сети';msg.style.color='#a33'}
+}
+function cloudOpen(){
+  const cfg=cloudCfg();
+  if(cfg){$('cloudUrl').value=cfg.url||'';$('cloudKey').value=cfg.key||''}
+  $('cloudAuthBlock').style.display=cloudUser?'none':'block';
+  $('cloudUserBlock').style.display=cloudUser?'block':'none';
+  if(cloudUser)$('cloudUserEmail').textContent=cloudUser.email;
+  $('cloudModal').style.display='flex';
+}
+function cloudClose(){$('cloudModal').style.display='none'}
+async function cloudLogout(){
+  const client=sbClient();if(client){try{await client.auth.signOut()}catch(_){}}
+  cloudUser=null;clearTimeout(cloudSaveTimer);cloudBtnLabel();cloudStatus('Вы вышли из облака — данные снова только в этом браузере');cloudClose();
+}
+document.addEventListener('click',function(e){
+  if(e.target.closest('#cloudButton,#cloudButtonMobile')){cloudOpen();return}
+  if(e.target.id==='cloudModal'){cloudClose();return}
+  if(e.target.closest('#cloudClose')){cloudClose();return}
+  if(e.target.closest('#cloudLoginBtn')){cloudSubmit('in');return}
+  if(e.target.closest('#cloudSignupBtn')){cloudSubmit('up');return}
+  if(e.target.closest('#cloudPushBtn')){cloudSave().then(function(){toast('Скопировано в облако ☁')}).catch(function(_){});return}
+  if(e.target.closest('#cloudPullBtn')){
+    cloudFetchRow().then(function(row){
+      if(!row||!row.settings){toast('В облаке пока нет данных');return}
+      if(confirm('Заменить данные на этом устройстве данными из облака?')){if(cloudApplyIncoming(row.settings)){cloudStatus('Загружено из облака ✓');toast('Загружено из облака ☁')}}
+    }).catch(function(err){toast('Ошибка: '+((err&&err.message)||err))});
+    return}
+  if(e.target.closest('#cloudLogoutBtn')){cloudLogout();return}
+});
+cloudInit();
+render();timerRender();window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{data=JSON.parse(e.newValue)||data;hp=ensureHealthPage();dv=ensureDevelopment();render()}catch(_){}}});
 })();
 </script>
-
 </body>
 </html>
